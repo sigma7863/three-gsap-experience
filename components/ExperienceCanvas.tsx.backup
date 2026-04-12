@@ -1,0 +1,147 @@
+"use client";
+
+import * as THREE from "three";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useRef, useEffect, useState } from "react";
+import {
+  InteractionManager,
+  CameraController,
+} from "@/lib/three/interactions";
+
+function PlaceholderScene() {
+  const meshRef = useRef<THREE.Mesh>(null);
+  const { scene, camera, gl, pointer } = useThree();
+
+  const interactionManagerRef = useRef<InteractionManager | null>(null);
+  const cameraControllerRef = useRef<CameraController | null>(null);
+  const [selectedObject, setSelectedObject] = useState<THREE.Object3D | null>(
+    null
+  );
+  const mouseDeltaRef = useRef(new THREE.Vector2());
+  const lastMousePosRef = useRef(new THREE.Vector2());
+
+  // Initialize interaction system
+  useEffect(() => {
+    if (!gl.domElement) return;
+
+    interactionManagerRef.current = new InteractionManager(
+      gl.domElement,
+      scene,
+      camera,
+      {
+        onMouseMove: (mousePos) => {
+          const delta = mousePos.clone().sub(lastMousePosRef.current);
+          mouseDeltaRef.current = delta;
+          lastMousePosRef.current = mousePos.clone();
+        },
+        onMouseClick: (mousePos) => {
+          console.log("Object clicked at:", mousePos);
+        },
+        onScroll: (delta) => {
+          if (cameraControllerRef.current) {
+            cameraControllerRef.current.handleZoom(delta);
+          }
+        },
+        onKeyDown: (key) => {
+          console.log("Key pressed:", key);
+        },
+        onTouchStart: (touchPos) => {
+          console.log("Touch started at:", touchPos);
+        },
+        onObjectSelected: (object) => {
+          setSelectedObject(object);
+          if (object && object instanceof THREE.Mesh) {
+            const originalScale = (object.userData as any)?.originalScale || object.scale.clone();
+            object.userData = { originalScale };
+            object.scale.multiplyScalar(1.3);
+            console.log("Object selected:", object.name || "Unnamed");
+          }
+        },
+      }
+    );
+
+    cameraControllerRef.current = new CameraController(
+      camera as THREE.PerspectiveCamera
+    );
+
+    return () => {
+      if (interactionManagerRef.current) {
+        interactionManagerRef.current.dispose();
+      }
+    };
+  }, [scene, camera, gl]);
+
+  // Store original scales
+  useEffect(() => {
+    if (meshRef.current) {
+      const userData = meshRef.current.userData as any;
+      if (!userData?.originalScale) {
+        meshRef.current.userData = {
+          originalScale: meshRef.current.scale.clone(),
+        };
+      }
+    }
+  }, []);
+
+  useFrame((state, dt) => {
+    const ease = 1 - Math.pow(0.001, dt);
+
+    if (!interactionManagerRef.current || !cameraControllerRef.current) {
+      return;
+    }
+
+    const iState = interactionManagerRef.current.getState();
+
+    // Handle keyboard movement
+    cameraControllerRef.current.handleKeyboardMovement(iState.keysPressed);
+
+    // Handle mouse-based camera control (original pointer-based behavior)
+    const targetCamX = pointer.x * 0.6;
+    const targetCamY = pointer.y * 0.35;
+
+    camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, ease);
+    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, ease);
+    camera.lookAt(0, 0, 0);
+
+    const mesh = meshRef.current;
+    if (mesh) {
+      const targetRotX = pointer.y * 0.35;
+      const targetRotY = pointer.x * 0.6;
+      mesh.rotation.x = THREE.MathUtils.lerp(mesh.rotation.x, targetRotX, ease);
+      mesh.rotation.y = THREE.MathUtils.lerp(mesh.rotation.y, targetRotY, ease);
+      mesh.rotation.z += dt * 0.15;
+
+      // Handle deselection (smooth scale back to original)
+      if (selectedObject !== mesh) {
+        const userData = mesh.userData as any;
+        const originalScale = userData?.originalScale;
+        if (originalScale) {
+          mesh.scale.lerp(originalScale, 0.08);
+        }
+      }
+    }
+  });
+
+  return (
+    <mesh ref={meshRef}>
+      <icosahedronGeometry args={[1.1, 2]} />
+      <meshStandardMaterial color="#7c3aed" roughness={0.35} metalness={0.25} />
+    </mesh>
+  );
+}
+
+export default function ExperienceCanvas() {
+  return (
+    <div className="absolute inset-0">
+      <Canvas
+        dpr={[1, 1.75]}
+        camera={{ position: [0, 0, 4.2], fov: 50 }}
+      >
+        <color attach="background" args={["#05060a"]} />
+        <ambientLight intensity={0.4} />
+        <directionalLight position={[3, 3, 3]} intensity={1.2} />
+        <PlaceholderScene />
+      </Canvas>
+    </div>
+  );
+}
